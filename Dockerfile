@@ -18,6 +18,15 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Copia i file compilati dallo Stage 1 dentro la cartella pubblica di Nginx
 COPY --from=build /app/dist /usr/share/nginx/html
 
+# Copia i file compilati dallo Stage 1 dentro la cartella pubblica di Nginx
+COPY --from=build /app/dist /usr/share/nginx/html
+
+# Esplicita l'utente non root (già previsto da nginx-unprivileged)
+USER nginx
+
+# Nginx ascolta sulla 8080 (le porte sotto 1024 richiedono root)
+EXPOSE 8080
+
 # Nginx ascolta sulla 8080 (le porte sotto 1024 richiedono root)
 EXPOSE 8080
 
