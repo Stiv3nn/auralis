@@ -3,6 +3,7 @@ import tempfile
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
 import yt_dlp
+from werkzeug.utils import secure_filename
 
 # Inizializziamo l'applicazione Flask e abilitiamo CORS (per permettere a React su localhost di comunicare)
 app = Flask(__name__)
@@ -31,24 +32,32 @@ def download_audio():
             'preferredquality': '192',
         }],
         # Salviamo il file scaricato nella cartella temporanea
-        'outtmpl': os.path.join(temp_dir, '%(title)s.%(ext)s'),
+        'outtmpl': os.path.join(temp_dir, '%(id)s.%(ext)s'),
         'quiet': True  # Riduce il log in console
     }
 
-    try:
+        try:
         with yt_dlp.YoutubeDL(opzioni) as ydl:
-            # Estraiamo le informazioni senza scaricare subito per scoprire il titolo esatto del file
+            # Scarichiamo e ricaviamo il percorso del file MP3 generato
             info = ydl.extract_info(url, download=True)
-            # Ricaviamo il percorso effettivo del file MP3 generato
             filename = ydl.prepare_filename(info)
             base, _ = os.path.splitext(filename)
             mp3_filepath = f"{base}.mp3"
 
-        # 4. Inviamo il file MP3 direttamente al browser dell'utente come download
+        # Controllo di sicurezza: il file deve stare DENTRO la cartella temporanea
+        real_temp = os.path.realpath(temp_dir)
+        real_file = os.path.realpath(mp3_filepath)
+        if not real_file.startswith(real_temp + os.sep) or not os.path.isfile(real_file):
+            return jsonify({'error': 'File non valido'}), 400
+
+        # Nome mostrato all'utente: il titolo, ripulito da caratteri pericolosi
+        nome_pulito = secure_filename(info.get('title', '')) or 'audio'
+
+        # 4. Inviamo il file MP3 al browser dell'utente come download
         return send_file(
-            mp3_filepath,
+            real_file,
             as_attachment=True,
-            download_name=os.path.basename(mp3_filepath)
+            download_name=f"{nome_pulito}.mp3"
         )
 
     except Exception as e:
