@@ -1,42 +1,66 @@
 import os
 import tempfile
+from urllib.parse import urlparse
+
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
-import yt_dlp
 from werkzeug.utils import secure_filename
+import yt_dlp
 
-# Inizializziamo l'applicazione Flask e abilitiamo CORS (per permettere a React su localhost di comunicare)
+# Inizializziamo l'applicazione Flask e abilitiamo CORS
 app = Flask(__name__)
-CORS(app, expose_headers = ["Content-Disposition"])
+CORS(app, expose_headers=["Content-Disposition"])
+
+# Domini accettati per il download
+DOMINI_CONSENTITI = {
+    'youtube.com', 'www.youtube.com', 'm.youtube.com',
+    'music.youtube.com', 'youtu.be'
+}
+
+
+def url_consentito(url):
+    """Accetta solo link http/https verso domini YouTube."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or '').lower()
+    return parsed.scheme in ('http', 'https') and host in DOMINI_CONSENTITI
+
 
 @app.route('/api/download', methods=['POST'])
 def download_audio():
     # 1. Recuperiamo i dati inviati da React in formato JSON
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     url = data.get('url')
 
-    if not url:
+    if not isinstance(url, str) or not url.strip():
         return jsonify({'error': 'URL non fornito'}), 400
 
-    # 2. Creiamo una cartella temporanea per non intasare il sistema con file vecchi
+    url = url.strip()
+    if not url_consentito(url):
+        return jsonify({'error': 'Sono accettati solo link YouTube'}), 400
+
+    # 2. Creiamo una cartella temporanea (solo dopo aver validato l'URL)
     temp_dir = tempfile.mkdtemp()
 
     # 3. Impostiamo le opzioni di yt-dlp
     opzioni = {
         'format': 'bestaudio/best',
-        # 'ffmpeg_location': r'G:\Altri computer/Il mio laptop\Downloads/ffmpeg-8.1-essentials_build/ffmpeg-8.1-essentials_build/bin' ,
+        'noplaylist': True,                # mai scaricare playlist intere
+        'allowed_extractors': ['youtube'], # solo l'estrattore YouTube
         'writemetadata': True,
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
             'preferredcodec': 'mp3',
             'preferredquality': '192',
         }],
-        # Salviamo il file scaricato nella cartella temporanea
+        # Nome del file sul disco: l'ID del video (sicuro)
         'outtmpl': os.path.join(temp_dir, '%(id)s.%(ext)s'),
-        'quiet': True  # Riduce il log in console
+        'quiet': True
     }
 
-        try:
+    try:
         with yt_dlp.YoutubeDL(opzioni) as ydl:
             # Scarichiamo e ricaviamo il percorso del file MP3 generato
             info = ydl.extract_info(url, download=True)
@@ -63,8 +87,8 @@ def download_audio():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
 if __name__ == '__main__':
-    # Avviamo il server in locale sulla porta 5000
     # Debug spento di default: si attiva solo con FLASK_DEBUG=1
     debug = os.environ.get('FLASK_DEBUG', '0') == '1'
     app.run(host='0.0.0.0', port=5000, debug=debug)
