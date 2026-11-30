@@ -2,20 +2,27 @@
 FROM python:3.11-slim
 
 # 2. Installa FFmpeg nel sistema operativo del container
-RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 
-# 3. Imposta la cartella di lavoro all'interno del container
+# 3. Crea un utente normale (non root) per far girare l'app
+RUN useradd --create-home --uid 1000 appuser
+
+# 4. Imposta la cartella di lavoro e assegnala all'utente
 WORKDIR /app
+RUN chown appuser:appuser /app
 
-# 4. Copia il file delle dipendenze e installale
+# 5. Copia il file delle dipendenze e installale (come root, va bene)
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 5. Copia tutto il resto del codice del backend
-COPY . .
+# 6. Copia il codice del backend, di proprietà dell'utente normale
+COPY --chown=appuser:appuser . .
 
-# 6. Esponi la porta 5000 (dove gira Flask)
+# 7. Da qui in poi tutto gira come utente normale
+USER appuser
+
+# 8. Esponi la porta 5000 (dove gira Flask)
 EXPOSE 5000
 
-# 7. Comando per avviare il server Flask
+# 9. Comando per avviare il server Flask
 CMD ["python", "server.py"]
