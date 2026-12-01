@@ -8,6 +8,7 @@ from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 import yt_dlp
+import threading
 
 # Inizializziamo l'applicazione Flask e abilitiamo CORS
 app = Flask(__name__)
@@ -25,6 +26,9 @@ DOMINI_CONSENTITI = {
 # Limiti sulle risorse
 DURATA_MASSIMA_SECONDI = 15 * 60              # 15 minuti
 DIMENSIONE_MASSIMA_BYTE = 100 * 1024 * 1024   # 100 MB
+
+CONVERSIONI_MAX = 2                                         # conversioni contemporanee
+conversioni_attive = threading.BoundedSemaphore(CONVERSIONI_MAX)
 
 
 def url_consentito(url):
@@ -49,6 +53,10 @@ def download_audio():
     url = url.strip()
     if not url_consentito(url):
         return jsonify({'error': 'Sono accettati solo link YouTube'}), 400
+
+    # Se ci sono già troppe conversioni in corso, rifiutiamo subito
+    if not conversioni_attive.acquire(blocking=False):
+        return jsonify({'error': 'Server occupato, riprova tra poco'}), 503
 
     # 2. Creiamo una cartella temporanea (solo dopo aver validato l'URL)
     temp_dir = tempfile.mkdtemp()
@@ -111,9 +119,10 @@ def download_audio():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-    finally:
+        finally:
         # 5. In ogni caso (successo o errore) cancelliamo la cartella temporanea
         shutil.rmtree(temp_dir, ignore_errors=True)
+        conversioni_attive.release()
 
 
 if __name__ == '__main__':
