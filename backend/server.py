@@ -1,6 +1,7 @@
 import os
 import shutil
 import tempfile
+import threading
 from io import BytesIO
 from urllib.parse import urlparse
 
@@ -8,7 +9,6 @@ from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 import yt_dlp
-import threading
 
 # Inizializziamo l'applicazione Flask e abilitiamo CORS
 app = Flask(__name__)
@@ -26,8 +26,7 @@ DOMINI_CONSENTITI = {
 # Limiti sulle risorse
 DURATA_MASSIMA_SECONDI = 15 * 60              # 15 minuti
 DIMENSIONE_MASSIMA_BYTE = 100 * 1024 * 1024   # 100 MB
-
-CONVERSIONI_MAX = 2                                         # conversioni contemporanee
+CONVERSIONI_MAX = 2                           # conversioni contemporanee
 conversioni_attive = threading.BoundedSemaphore(CONVERSIONI_MAX)
 
 
@@ -119,7 +118,7 @@ def download_audio():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-        finally:
+    finally:
         # 5. In ogni caso (successo o errore) cancelliamo la cartella temporanea
         shutil.rmtree(temp_dir, ignore_errors=True)
         conversioni_attive.release()
