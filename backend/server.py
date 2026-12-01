@@ -115,8 +115,15 @@ def download_audio():
             mimetype='audio/mpeg'
         )
 
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    except yt_dlp.utils.DownloadError:
+        # Video non disponibile, privato, bloccato... dettagli solo nei log
+        app.logger.exception("Download non riuscito")
+        return jsonify({'error': 'Impossibile scaricare questo video'}), 400
+
+    except Exception:
+        # Errore interno: dettagli completi solo nei log, mai all'utente
+        app.logger.exception("Errore interno durante la conversione")
+        return jsonify({'error': 'Errore durante la conversione, riprova più tardi'}), 500
 
     finally:
         # 5. In ogni caso (successo o errore) cancelliamo la cartella temporanea
