@@ -1,5 +1,7 @@
 import os
+import shutil
 import tempfile
+from io import BytesIO
 from urllib.parse import urlparse
 
 from flask import Flask, request, send_file, jsonify
@@ -11,11 +13,18 @@ import yt_dlp
 app = Flask(__name__)
 CORS(app, expose_headers=["Content-Disposition"])
 
+# Il corpo delle richieste non può superare 4 KB (basta e avanza per un link)
+app.config['MAX_CONTENT_LENGTH'] = 4 * 1024
+
 # Domini accettati per il download
 DOMINI_CONSENTITI = {
     'youtube.com', 'www.youtube.com', 'm.youtube.com',
     'music.youtube.com', 'youtu.be'
 }
+
+# Limiti sulle risorse
+DURATA_MASSIMA_SECONDI = 15 * 60              # 15 minuti
+DIMENSIONE_MASSIMA_BYTE = 100 * 1024 * 1024   # 100 MB
 
 
 def url_consentito(url):
@@ -47,8 +56,10 @@ def download_audio():
     # 3. Impostiamo le opzioni di yt-dlp
     opzioni = {
         'format': 'bestaudio/best',
-        'noplaylist': True,                # mai scaricare playlist intere
-        'allowed_extractors': ['youtube'], # solo l'estrattore YouTube
+        'noplaylist': True,                       # mai scaricare playlist intere
+        'allowed_extractors': ['youtube'],        # solo l'estrattore YouTube
+        'max_filesize': DIMENSIONE_MASSIMA_BYTE,  # niente file enormi
+        'socket_timeout': 30,                     # niente connessioni appese all'infinito
         'writemetadata': True,
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
@@ -62,8 +73,16 @@ def download_audio():
 
     try:
         with yt_dlp.YoutubeDL(opzioni) as ydl:
-            # Scarichiamo e ricaviamo il percorso del file MP3 generato
-            info = ydl.extract_info(url, download=True)
+            # Prima leggiamo solo le informazioni, senza scaricare nulla
+            info = ydl.extract_info(url, download=False)
+
+            # Blocchiamo video troppo lunghi e dirette (che non hanno durata)
+            durata = info.get('duration') or 0
+            if durata == 0 or durata > DURATA_MASSIMA_SECONDI:
+                return jsonify({'error': 'Video troppo lungo (max 15 minuti) o diretta non supportata'}), 400
+
+            # Ora scarichiamo davvero
+            info = ydl.process_ie_result(info, download=True)
             filename = ydl.prepare_filename(info)
             base, _ = os.path.splitext(filename)
             mp3_filepath = f"{base}.mp3"
@@ -77,15 +96,24 @@ def download_audio():
         # Nome mostrato all'utente: il titolo, ripulito da caratteri pericolosi
         nome_pulito = secure_filename(info.get('title', '')) or 'audio'
 
+        # Leggiamo il file in memoria, così la cartella si può cancellare subito
+        with open(real_file, 'rb') as f:
+            contenuto = BytesIO(f.read())
+
         # 4. Inviamo il file MP3 al browser dell'utente come download
         return send_file(
-            real_file,
+            contenuto,
             as_attachment=True,
-            download_name=f"{nome_pulito}.mp3"
+            download_name=f"{nome_pulito}.mp3",
+            mimetype='audio/mpeg'
         )
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+    finally:
+        # 5. In ogni caso (successo o errore) cancelliamo la cartella temporanea
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == '__main__':
