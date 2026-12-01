@@ -1,10 +1,9 @@
 services:
   # Servizio Backend (Flask)
+  # Nessuna porta pubblicata: è raggiungibile solo da Nginx, dentro la rete Docker
   backend:
     build: ./backend
     container_name: auralis-backend
-    ports:
-      - "5000:5000"
     environment:
       - PYTHONUNBUFFERED=1
 

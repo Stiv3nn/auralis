@@ -6,13 +6,12 @@ from io import BytesIO
 from urllib.parse import urlparse
 
 from flask import Flask, request, send_file, jsonify
-from flask_cors import CORS
 from werkzeug.utils import secure_filename
 import yt_dlp
 
-# Inizializziamo l'applicazione Flask e abilitiamo CORS
+# Inizializziamo l'applicazione Flask
+# CORS non serve: il frontend chiama l'API sullo stesso dominio, passando da Nginx
 app = Flask(__name__)
-CORS(app, expose_headers=["Content-Disposition"])
 
 # Il corpo delle richieste non può superare 4 KB (basta e avanza per un link)
 app.config['MAX_CONTENT_LENGTH'] = 4 * 1024
@@ -28,6 +27,22 @@ DURATA_MASSIMA_SECONDI = 15 * 60              # 15 minuti
 DIMENSIONE_MASSIMA_BYTE = 100 * 1024 * 1024   # 100 MB
 CONVERSIONI_MAX = 2                           # conversioni contemporanee
 conversioni_attive = threading.BoundedSemaphore(CONVERSIONI_MAX)
+
+
+# Risposte di errore sempre in JSON, senza pagine HTML con dettagli del server
+@app.errorhandler(404)
+def non_trovato(_errore):
+    return jsonify({'error': 'Risorsa non trovata'}), 404
+
+
+@app.errorhandler(405)
+def metodo_non_consentito(_errore):
+    return jsonify({'error': 'Metodo non consentito'}), 405
+
+
+@app.errorhandler(413)
+def richiesta_troppo_grande(_errore):
+    return jsonify({'error': 'Richiesta troppo grande'}), 413
 
 
 def url_consentito(url):
